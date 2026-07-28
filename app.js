@@ -1,20 +1,17 @@
 import express from 'express'
-import 'dotenv/config';
-import { connectDB } from './src/config/database.js'
-// import usersRouter from './src/routes/users.routes.js'
-// import sessionsRouter from './src/routes/sessions.routes.js'
-// import ticketsRouter from './src/routes/tickets.routes.js'
+import dotenv from "dotenv";
 import eventsRouter from './src/routes/events.routes.js'
-
+import sessionsRouter from "./src/routes/sessions.routes.js";
+import { connectDB } from "./src/config/database.js";
 const app = express()
 
-app.use(express.json())
+dotenv.config();
 
-connectDB()
+app.use(express.json());
 
-// app.use('/api/users', usersRouter)
-// app.use('/api/sessions', sessionsRouter)
-// app.use('/api/tickets', ticketsRouter)
+connectDB();
+
+app.use("/api/sessions", sessionsRouter);
 app.use('/api/events', eventsRouter)
 
 app.listen(8080, () => {
