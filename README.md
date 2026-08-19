@@ -1,12 +1,10 @@
-## Autenticación centralizada con Passport.js
+# Backend II - Clase 5: Roles y Autorización
 
 ## Plataforma de Eventos e Inscripciones
 
 ### Descripción
 
-En esta etapa del proyecto se refactoriza el sistema de autenticación existente incorporando **Passport.js**.
-
-El objetivo principal no es modificar el comportamiento externo de la API, sino reorganizar internamente la autenticación para centralizarla mediante estrategias de Passport.
+Este proyecto corresponde a la **Clase 5** del curso Backend II, donde se implementa el sistema de **Roles y Autorización** mediante middleware personalizado.
 
 La API continúa utilizando:
 
@@ -18,285 +16,167 @@ La API continúa utilizando:
 * Cookies HTTP Only
 * bcrypt
 * Passport.js
+* **Middleware de autorización por roles**
 
-La arquitectura mantiene separadas las responsabilidades de **Routes, Passport Strategies, Controllers, DAO, DTO y Models**.
+La arquitectura mantiene separadas las responsabilidades de **Routes, Passport Strategies, Controllers, DAO, DTO, Models y Middlewares de autorización**.
 
 ---
 
-# Objetivos
+# Objetivos de la Clase 5
 
 La implementación tiene como objetivos:
 
-* Centralizar la autenticación mediante Passport.js.
-* Implementar una estrategia de registro.
-* Implementar una estrategia de login.
-* Implementar una estrategia `current` para validar el JWT.
-* Mantener el JWT dentro de una cookie HTTP Only.
-* Mantener la separación entre DAO y DTO.
-* Evitar que Passport genere directamente el JWT.
-* Mantener las rutas existentes de la API.
-* Preparar la arquitectura para incorporar futuros proveedores de autenticación como Google o GitHub.
-* Mantener las credenciales y configuraciones sensibles fuera del código fuente.
+* Implementar un sistema de roles en el modelo de usuario.
+* Crear un middleware de autorización que verifique roles.
+* Proteger rutas específicas según el rol del usuario.
+* Mantener la autenticación mediante Passport.js.
+* Integrar el middleware de autorización con las estrategias de Passport.
+* Mantener la separación entre autenticación (quién eres) y autorización (qué puedes hacer).
+* Implementar tres roles: `user`, `organizer`, `admin`.
+* Prevenir que usuarios sin el rol adecuado accedan a recursos protegidos.
 
 ---
 
-# Arquitectura
+# Conceptos Clave
 
-La autenticación sigue el siguiente flujo:
+## Autenticación vs Autorización
 
-```text
-CLIENTE
-   │
-   ▼
-ROUTE
-   │
-   ▼
-PASSPORT
-   │
-   ▼
-STRATEGY
-   │
-   ▼
-DAO
-   │
-   ▼
-MODEL
-   │
-   ▼
-MONGODB
-```
+**Autenticación**: Verifica la identidad del usuario (quién eres).
+- Implementada mediante Passport.js con estrategias `register`, `login`, `current`, `github`.
 
-Después de una autenticación exitosa:
-
-```text
-PASSPORT
-   │
-   ▼
-req.user
-   │
-   ▼
-CONTROLLER
-   │
-   ├── genera JWT
-   │
-   ├── configura COOKIE
-   │
-   └── genera respuesta
-           │
-           ▼
-         DTO
-           │
-           ▼
-        CLIENTE
-```
+**Autorización**: Verifica los permisos del usuario (qué puedes hacer).
+- Implementada mediante middleware `authorizeRoles` que valida los roles.
 
 ---
 
-# Responsabilidades
+# Modelo de Usuario con Roles
 
-## Routes
-
-Las rutas definen los endpoints disponibles y delegan la autenticación a Passport.
-
-Ejemplo conceptual:
-
-```text
-POST /api/sessions/login
-        │
-        ▼
-passport.authenticate("login")
-        │
-        ▼
-login controller
-```
-
-Las rutas no contienen la lógica de autenticación.
-
----
-
-## Passport Strategies
-
-Las estrategias contienen la lógica necesaria para autenticar al usuario.
-
-Se implementan tres estrategias:
-
-### `register`
-
-Se encarga de:
-
-* Validar los datos recibidos.
-* Normalizar el email.
-* Verificar que el usuario no exista.
-* Hashear la contraseña.
-* Crear el usuario mediante el DAO.
-* Devolver el usuario autenticado mediante `done()`.
-
-### `login`
-
-Se encarga de:
-
-* Buscar el usuario mediante el DAO.
-* Comparar la contraseña utilizando bcrypt.
-* Rechazar credenciales inválidas.
-* Entregar el usuario autenticado mediante `done()`.
-
-### `current`
-
-Se encarga de:
-
-* Extraer el JWT desde la cookie.
-* Validar el token.
-* Obtener el usuario correspondiente.
-* Dejar el usuario disponible en `req.user`.
-
----
-
-# DAO
-
-El DAO mantiene aislado el acceso a la persistencia.
-
-Passport no debería realizar directamente operaciones como:
+El modelo de usuario (`src/models/user.model.js`) define tres roles:
 
 ```javascript
-User.findOne(...)
-```
-
-o:
-
-```javascript
-User.create(...)
-```
-
-En su lugar, la estrategia utiliza métodos del DAO.
-
-Conceptualmente:
-
-```text
-Passport Strategy
-       │
-       ▼
-      DAO
-       │
-       ▼
-    Model
-       │
-       ▼
-   MongoDB
-```
-
-Esto permite cambiar la implementación de persistencia sin modificar la lógica de autenticación.
-
----
-
-# DTO
-
-Los DTO permiten controlar la información que sale del sistema.
-
-Un usuario puede contener información sensible:
-
-```json
-{
-  "_id": "...",
-  "email": "ana@mail.com",
-  "password": "$2b$10$...",
-  "role": "user"
+role: {
+  type: String,
+  enum: ["user", "organizer", "admin"],
+  default: "user"
 }
 ```
 
-Pero la contraseña nunca debe enviarse al cliente.
+**Roles disponibles:**
+- **`user`**: Rol por defecto para usuarios registrados.
+- **`organizer`**: Rol para usuarios que pueden organizar eventos.
+- **`admin`**: Rol administrativo con permisos completos.
 
-Por eso el DTO transforma la información:
+El modelo también incluye campos para autenticación con proveedores externos:
 
-```text
-USER COMPLETO
-     │
-     ▼
-    DTO
-     │
-     ▼
-{
-   id,
-   email,
-   role
+```javascript
+provider: {
+  type: String,
+  enum: ["local", "github"],
+  default: "local"
+},
+providerId: {
+  type: String,
+  default: null
 }
 ```
 
-La respuesta de `/current` debe ser:
+---
 
-```json
-{
-  "status": "success",
-  "payload": {
-    "id": "665f2a...",
-    "email": "ana@mail.com",
-    "role": "user"
+# Middleware de Autorización
+
+El middleware `authorizeRoles` (`src/middlewares/authorizeRoles.middleware.js`) es el componente central de autorización.
+
+## Código del Middleware
+
+```javascript
+export const authorizeRoles = (...roles) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        status: "error",
+        message: "Usuario no autenticado"
+      })
+    }
+
+    if (!roles.includes(req.user.role)) {
+      return res.status(403).json({
+        status: "error",
+        message: "No tiene permisos para acceder a este recurso"
+      })
+    }
+
+    next()
   }
 }
 ```
 
-Nunca se debe incluir `password`.
+## Funcionamiento
+
+El middleware:
+1. **Verifica autenticación**: Comprueba que `req.user` existe (esto lo garantiza Passport).
+2. **Verifica autorización**: Comprueba que el rol del usuario está en la lista de roles permitidos.
+3. **Permite o deniega acceso**: Si el rol es válido, llama a `next()`. Si no, retorna 403 Forbidden.
+
+## Uso en Rutas
+
+El middleware se utiliza de la siguiente manera:
+
+```javascript
+import { authorizeRoles } from "../middlewares/authorizeRoles.middleware.js"
+
+// Solo usuarios con rol "user" pueden acceder
+router.get("/current", 
+  passport.authenticate("current", {session: false}), 
+  authorizeRoles("user"), 
+  current
+);
+
+// Solo administradores pueden acceder
+router.delete("/users/:id", 
+  passport.authenticate("current", {session: false}), 
+  authorizeRoles("admin"), 
+  deleteUser
+);
+
+// Organizadores y administradores pueden acceder
+router.post("/events", 
+  passport.authenticate("current", {session: false}), 
+  authorizeRoles("organizer", "admin"), 
+  createEvent
+);
+```
 
 ---
 
-# Controller
-
-El controller administra la respuesta HTTP.
-
-En el caso del login, después de que Passport autentica correctamente al usuario:
-
-```text
-Passport
-   │
-   ▼
-req.user
-   │
-   ▼
-Controller
-   │
-   ├── genera JWT
-   │
-   └── crea cookie
-```
-
-Passport **no genera el JWT**.
-
-El JWT es responsabilidad del controller o de una utilidad dedicada para generación de tokens.
-
----
-
-# Estrategia de Registro
-
-Endpoint:
-
-```http
-POST /api/sessions/register
-```
-
-Flujo:
+# Flujo Completo: Autenticación + Autorización
 
 ```text
 CLIENTE
    │
+   │ Request con cookie JWT
    ▼
-REGISTER
+ROUTE
    │
-   ▼
-PASSPORT
+   ▼ passport.authenticate("current")
+PASSPORT (Autenticación)
    │
-   ▼
-register strategy
+   ▼ valida JWT
+   ▼ busca usuario
+   ▼ req.user = usuario
    │
-   ├── validar datos
+   ▼ authorizeRoles("admin")
+MIDDLEWARE (Autorización)
    │
-   ├── normalizar email
+   ▼ verifica req.user existe
+   ▼ verifica req.user.role === "admin"
    │
-   ├── consultar DAO
-   │
-   ├── verificar unicidad
-   │
-   ├── hashear password
-   │
-   └── crear usuario mediante DAO
+   ├───────────────┐
+   │               │
+   ▼               ▼
+autorizado    no autorizado
+   │               │
+   ▼               ▼
+next()         403 Forbidden
    │
    ▼
 CONTROLLER
@@ -305,171 +185,23 @@ CONTROLLER
 RESPUESTA
 ```
 
-El rol asignado durante el registro debe ser el rol por defecto.
+---
 
-El cliente no debe poder enviar arbitrariamente:
+# DTO y Roles
 
-```json
-{
-  "role": "admin"
+El DTO (`src/dto/user.dto.js`) incluye el rol en la respuesta al cliente:
+
+```javascript
+export class UserDTO {
+  constructor(user) {
+    this.id = user._id;
+    this.email = user.email;
+    this.role = user.role;
+  }
 }
 ```
 
-para convertirse en administrador.
-
----
-
-# Estrategia de Login
-
-Endpoint:
-
-```http
-POST /api/sessions/login
-```
-
-Flujo:
-
-```text
-CLIENTE
-   │
-   ▼
-email + password
-   │
-   ▼
-PASSPORT
-   │
-   ▼
-login strategy
-   │
-   ▼
-DAO
-   │
-   ▼
-buscar usuario
-   │
-   ▼
-bcrypt.compare()
-   │
-   ├───────────────┐
-   │               │
-   ▼               ▼
-válido          inválido
-   │               │
-   ▼               ▼
-req.user       401
-   │
-   ▼
-CONTROLLER
-   │
-   ├── genera JWT
-   │
-   └── setea cookie
-   │
-   ▼
-200
-```
-
-Las credenciales inválidas deben devolver un mensaje genérico:
-
-```json
-{
-  "status": "error",
-  "message": "Credenciales inválidas"
-}
-```
-
-No se debe indicar si el email existe pero la contraseña es incorrecta.
-
----
-
-# JWT y Cookie
-
-Después de un login exitoso se genera un JWT.
-
-El token se almacena en una cookie:
-
-```text
-currentUser
-```
-
-La cookie debe utilizar:
-
-```text
-HttpOnly
-```
-
-Esto evita que JavaScript del navegador pueda acceder directamente al token mediante `document.cookie`.
-
-Conceptualmente:
-
-```text
-LOGIN
-  │
-  ▼
-Passport autentica
-  │
-  ▼
-req.user
-  │
-  ▼
-Controller
-  │
-  ▼
-JWT
-  │
-  ▼
-Cookie currentUser
-```
-
----
-
-# Estrategia Current
-
-Endpoint:
-
-```http
-GET /api/sessions/current
-```
-
-La estrategia `current` obtiene el JWT desde la cookie.
-
-```text
-REQUEST
-   │
-   ▼
-Cookie currentUser
-   │
-   ▼
-JWT
-   │
-   ▼
-Passport
-   │
-   ▼
-validación de firma
-   │
-   ├───────────────┐
-   │               │
-   ▼               ▼
-válido          inválido
-   │               │
-   ▼               ▼
-buscar usuario    401
-   │
-   ▼
-req.user
-   │
-   ▼
-Controller
-   │
-   ▼
-DTO
-   │
-   ▼
-respuesta
-```
-
-Respuesta exitosa:
+**Respuesta de `/current`:**
 
 ```json
 {
@@ -482,307 +214,189 @@ Respuesta exitosa:
 }
 ```
 
-La contraseña no debe formar parte de la respuesta.
+El cliente puede conocer su rol para adaptar la interfaz según sus permisos.
 
 ---
 
-# Logout
+# Estrategias de Passport
 
-Endpoint:
+## Estrategia Register
 
-```http
-POST /api/sessions/logout
+Asigna el rol por defecto (`user`) al crear un nuevo usuario:
+
+```javascript
+const newUser = await userService.registerUser({
+  first_name,
+  last_name,
+  email,
+  password
+});
+// El servicio asigna role: "user" por defecto
 ```
 
-El logout no necesita Passport.
+## Estrategia Login
 
-Su responsabilidad es eliminar la cookie:
+Autentica al usuario y lo deja disponible en `req.user`:
+
+```javascript
+const user = await userDAO.getUserByEmail(normalizedEmail);
+const validPassword = await isValidPassword(password, user.password);
+return done(null, user); // req.user = user
+```
+
+## Estrategia Current
+
+Valida el JWT y recupera el usuario:
+
+```javascript
+const user = await userDAO.getUserById(payload.id);
+return done(null, user); // req.user = user con su role
+```
+
+## Estrategia GitHub
+
+Permite autenticación con GitHub OAuth:
+
+```javascript
+const user = await userService.registerGithubUser({
+  first_name,
+  last_name,
+  email,
+  providerId: profile.id
+});
+```
+
+---
+
+# Rutas Implementadas
+
+| Método | Endpoint                 | Autenticación | Autorización | Descripción                 |
+| ------ | ------------------------ | ------------- | ------------ | --------------------------- |
+| POST   | `/api/sessions/register` | No            | No           | Registrar usuario           |
+| POST   | `/api/sessions/login`    | No            | No           | Autenticar usuario          |
+| GET    | `/api/sessions/github`   | No            | No           | Iniciar flujo GitHub        |
+| GET    | `/api/sessions/github/callback` | Passport | No | Callback GitHub |
+| GET    | `/api/sessions/current`  | `current`     | `user`       | Obtener usuario autenticado |
+| POST   | `/api/sessions/logout`   | No            | No           | Eliminar cookie             |
+
+---
+
+# Casos de Uso de Autorización
+
+## 1. Usuario con rol correcto
 
 ```text
-currentUser
+GET /api/sessions/current
+   ↓
+Cookie JWT válida
+   ↓
+Passport autentica
+   ↓
+req.user.role = "user"
+   ↓
+authorizeRoles("user")
+   ↓
+role está en lista permitida
+   ↓
+next()
+   ↓
+200 OK
 ```
 
-Flujo:
+## 2. Usuario sin rol correcto
 
 ```text
-CLIENTE
-   │
-   ▼
-POST /logout
-   │
-   ▼
-Controller
-   │
-   ▼
-clearCookie()
-   │
-   ▼
-200
+DELETE /api/users/123
+   ↓
+Cookie JWT válida
+   ↓
+Passport autentica
+   ↓
+req.user.role = "user"
+   ↓
+authorizeRoles("admin")
+   ↓
+role NO está en lista permitida
+   ↓
+403 Forbidden
+{
+  "status": "error",
+  "message": "No tiene permisos para acceder a este recurso"
+}
 ```
+
+## 3. Usuario no autenticado
+
+```text
+GET /api/sessions/current
+   ↓
+Sin cookie JWT
+   ↓
+Passport falla autenticación
+   ↓
+401 Unauthorized
+```
+
+---
+
+# Códigos de Estado HTTP
+
+- **200 OK**: Solicitud exitosa.
+- **201 Created**: Recurso creado (registro).
+- **401 Unauthorized**: Usuario no autenticado (sin JWT o JWT inválido).
+- **403 Forbidden**: Usuario autenticado pero sin permisos suficientes (rol incorrecto).
+- **500 Internal Server Error**: Error del servidor.
 
 ---
 
 # Variables de Entorno
 
-La aplicación utiliza variables de entorno para separar la configuración del código fuente.
-
-Ejemplo:
-
 ```env
 PORT=3000
-
 MONGO_URL=
-
 JWT_SECRET=
-
 JWT_EXPIRES_IN=1h
-```
-
-Las variables sensibles no deben subirse al repositorio.
-
-El archivo:
-
-```text
-.env
-```
-
-debe estar incluido en `.gitignore`.
-
-En cambio:
-
-```text
-.env.example
-```
-
-sí debe subirse para documentar qué variables necesita la aplicación.
-
----
-
-# Variables principales
-
-| Variable         | Uso                                       |
-| ---------------- | ----------------------------------------- |
-| `PORT`           | Puerto donde se ejecuta Express           |
-| `MONGO_URL`      | URL de conexión a MongoDB                 |
-| `JWT_SECRET`     | Clave utilizada para firmar y validar JWT |
-| `JWT_EXPIRES_IN` | Tiempo de expiración del token            |
-
----
-
-# Preparación para futuros Providers
-
-La configuración de Passport se encuentra centralizada en:
-
-```text
-src/config/passport.config.js
-```
-
-Actualmente contiene las estrategias:
-
-```text
-register
-login
-current
-```
-
-Esta organización permite incorporar posteriormente estrategias como:
-
-```text
-Google
-GitHub
-Facebook
-Otros proveedores OAuth
-```
-
-sin tener que modificar `app.js` para cada nueva estrategia.
-
-Conceptualmente:
-
-```text
-passport.config.js
-        │
-        ├── register
-        ├── login
-        ├── current
-        ├── Google
-        ├── GitHub
-        └── futuras estrategias
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+GITHUB_CALLBACK_URL=http://localhost:3000/api/sessions/github/callback
 ```
 
 ---
 
-# Rutas implementadas
-
-| Método | Endpoint                 | Estrategia | Descripción                 |
-| ------ | ------------------------ | ---------- | --------------------------- |
-| POST   | `/api/sessions/register` | `register` | Registrar usuario           |
-| POST   | `/api/sessions/login`    | `login`    | Autenticar usuario          |
-| GET    | `/api/sessions/current`  | `current`  | Obtener usuario autenticado |
-| POST   | `/api/sessions/logout`   | Ninguna    | Eliminar cookie             |
-
----
-
-# Casos de prueba
-
-Antes de entregar se deben verificar los siguientes escenarios.
-
-## 1. Registro exitoso
-
-```text
-register
-   ↓
-usuario creado
-   ↓
-201
-```
-
----
-
-## 2. Email duplicado
-
-```text
-register
-   ↓
-email existente
-   ↓
-error
-```
-
----
-
-## 3. Login exitoso
-
-```text
-login
-   ↓
-Passport
-   ↓
-credenciales válidas
-   ↓
-JWT
-   ↓
-cookie currentUser
-   ↓
-200
-```
-
----
-
-## 4. Login con credenciales inválidas
-
-```text
-login
-   ↓
-Passport
-   ↓
-credenciales inválidas
-   ↓
-401
-```
-
-Respuesta:
-
-```json
-{
-  "status": "error",
-  "message": "Credenciales inválidas"
-}
-```
-
----
-
-## 5. Current con cookie válida
-
-```text
-current
-   ↓
-JWT válido
-   ↓
-req.user
-   ↓
-DTO
-   ↓
-200
-```
-
----
-
-## 6. Current sin cookie
-
-```text
-current
-   ↓
-sin JWT
-   ↓
-401
-```
-
----
-
-## 7. Current con token manipulado
-
-```text
-current
-   ↓
-JWT modificado
-   ↓
-firma inválida
-   ↓
-401
-```
-
----
-
-## 8. Logout
-
-```text
-logout
-   ↓
-clearCookie()
-   ↓
-200
-```
-
-Luego:
-
-```text
-current
-   ↓
-sin cookie
-   ↓
-401
-```
-
----
-
-# Estructura final
+# Estructura del Proyecto
 
 ```text
 src/
 │
-├── app.js
+├── app.js                          # Punto de entrada
 │
 ├── config/
-│   └── passport.config.js
+│   └── passport.config.js          # Estrategias de Passport
 │
 ├── controllers/
-│   └── sessions.controller.js
+│   └── sessions.controller.js     # Controladores de sesiones
 │
 ├── dao/
-│   └── user.dao.js
+│   └── user.dao.js                 # Data Access Object
 │
 ├── dto/
-│   └── user.dto.js
+│   └── user.dto.js                 # Data Transfer Object
+│
+├── middlewares/
+│   └── authorizeRoles.middleware.js # Middleware de autorización
 │
 ├── models/
-│   └── User.js
+│   └── user.model.js               # Modelo Mongoose con roles
 │
 ├── routes/
-│   └── sessions.router.js
+│   └── sessions.router.js         # Rutas con autorización
+│
+├── services/
+│   └── user.service.js             # Lógica de negocio
 │
 └── utils/
-    ├── hash.js
-    └── jwt.js
+    ├── hash.js                     # Utilidades de hashing
+    └── jwt.js                      # Generación de JWT
 
 .env
 .env.example
@@ -790,133 +404,53 @@ src/
 package.json
 README.md
 ```
-
----
-
-# Principio arquitectónico
-
-La incorporación de Passport no elimina la arquitectura existente.
-
-Passport se integra dentro de ella.
-
-```text
-                    CLIENTE
-                       │
-                       ▼
-                     ROUTE
-                       │
-                       ▼
-                   PASSPORT
-                       │
-                       ▼
-                   STRATEGY
-                       │
-                       ▼
-                      DAO
-                       │
-                       ▼
-                     MODEL
-                       │
-                       ▼
-                   MONGODB
-
-                       │
-                       ▼
-
-                     DTO
-                       │
-                       ▼
-                  CONTROLLER
-                       │
-                       ▼
-                    CLIENTE
-```
-
-La responsabilidad de cada componente permanece separada:
-
-* **Route:** define el endpoint.
-* **Passport:** ejecuta la estrategia de autenticación.
-* **Strategy:** contiene la lógica específica de autenticación.
-* **DAO:** administra el acceso a datos.
-* **Model:** representa la estructura persistida.
-* **DTO:** controla los datos que se exponen.
-* **Controller:** coordina la respuesta HTTP.
-* **JWT:** representa la identidad autenticada.
-* **Cookie:** transporta el JWT hacia el servidor.
 
 ---
 
 # Seguridad
 
-No se deben subir al repositorio:
+## Protección de Rutas
 
-```text
-.env
-node_modules/
-credenciales
-passwords
-JWT_SECRET
+- **Autenticación**: Siempre verificar que el usuario está autenticado antes de verificar autorización.
+- **Autorización**: Verificar que el usuario tiene el rol adecuado para acceder al recurso.
+- **Orden**: Primero Passport, luego `authorizeRoles`.
+
+```javascript
+// Orden correcto
+router.get("/admin", 
+  passport.authenticate("current", {session: false}), // 1. Autenticación
+  authorizeRoles("admin"),                            // 2. Autorización
+  adminController
+);
 ```
 
-El repositorio debe contener:
+## No exponer información sensible
 
-```text
-.env.example
-.gitignore
-README.md
-package.json
-código fuente
-```
+- El DTO nunca incluye `password`.
+- El rol se incluye para que el cliente pueda adaptar la UI.
+- Los errores de autorización son genéricos (no revelan qué roles son válidos).
 
 ---
 
-# Resultado esperado
+# Pruebas Recomendadas
 
-La API mantiene el mismo contrato externo utilizado en la etapa anterior, pero internamente cuenta con una arquitectura de autenticación más organizada y preparada para crecer.
+1. **Registro**: Verificar que nuevos usuarios obtienen rol `user` por defecto.
+2. **Login**: Verificar que el token JWT incluye el rol en el payload.
+3. **Current**: Verificar que el DTO incluye el rol en la respuesta.
+4. **Autorización**: Intentar acceder a una ruta protegida con un rol incorrecto (debería dar 403).
+5. **Sin autenticación**: Intentar acceder a una ruta protegida sin token (debería dar 401).
+6. **GitHub**: Verificar que usuarios de GitHub obtienen rol `user` por defecto.
 
-El principal cambio consiste en centralizar la autenticación mediante Passport.js sin mezclar responsabilidades entre rutas, estrategias, persistencia, transformación de datos y respuestas HTTP.
+---
 
-Passport
+# Resumen de la Clase 5
 
-"Passport decide si la autenticación es válida."
+Esta clase implementa:
 
-DAO
+- **Roles**: `user`, `organizer`, `admin` en el modelo de usuario.
+- **Middleware de autorización**: `authorizeRoles` para proteger rutas.
+- **Integración con Passport**: Autenticación + Autorización en cascada.
+- **DTO con roles**: El cliente conoce su rol para adaptar la interfaz.
+- **Separación de responsabilidades**: Autenticación (Passport) vs Autorización (Middleware).
 
-"El DAO es quien nos permite acceder a los datos sin que Passport conozca MongoDB."
-
- DTO
-
-"El DTO decide qué información del usuario puede salir hacia afuera."
-
- Controller
-
-"El controller recibe el usuario autenticado y se encarga de construir la respuesta y generar el JWT."
-
-PASSPORT ≠ DAO ≠ DTO ≠ CONTROLLER
-Cada uno tiene una responsabilidad.
-
-La estrategia de GitHub con Passport se basa en OAuth 2.0: tu aplicación no recibe la contraseña de GitHub. GitHub autentica al usuario y luego devuelve información autorizada a tu aplicación.
-
-GitHub autentica. Nuestra aplicación decide qué hacer con ese usuario.
-
-OAuth y Passport nos permiten delegar la autenticación en un proveedor externo sin entregar ni almacenar las credenciales de ese proveedor. Nuestra aplicación recibe una identidad validada por GitHub y, a partir de ella, establece su propio contexto de seguridad."
-
-Esto es importante arquitectónicamente porque desacoplamos la identidad externa de nuestra lógica interna. GitHub puede ser el proveedor de identidad, pero nuestra aplicación sigue siendo responsable de administrar al usuario, sus roles, permisos y acceso a nuestros recursos.
-
-Por eso Passport funciona como una capa de integración: nos permite incorporar diferentes mecanismos de autenticación sin contaminar nuestros controllers, routers o acceso a datos.
-
-Y una vez autenticado el usuario, podemos continuar utilizando nuestro propio mecanismo de sesión o JWT para que las siguientes solicitudes sean reconocidas por nuestra API.
-
-Paso 1. Instalar : npm install passport-github2
-Paso 2.Entrá a GitHub.Iniciá sesión con tu cuenta.
-Paso 3.En GitHub: Tu foto de perfil → Settings → Developer settings → OAuth Apps
-Paso 4. OAuth Apps → New OAuth App. GitHub puede mostrar “Register a new application” si todavía no tenés ninguna
-Paso 5. Rellenar Formulario:
-Application name: Plataforma de Eventos
-Homepage URL: http://localhost:8080
-Application description:
-Authorization callback URL:http://localhost:8080/api/sessions/github/callback
-Paso 6. Register Application
-Una vez creada vas a obtener Client ID y Client Secret que debes copiar en tu .env
-
-El Client ID identifica nuestra aplicación frente a GitHub. El Client Secret permite demostrar que quien está realizando la operación es realmente nuestra aplicación. Por eso las credenciales de OAuth pertenecen a la configuración del entorno y no al código fuente.
+La arquitectura permite escalar fácilmente agregando nuevos roles y protegiendo nuevas rutas según los permisos requeridos.

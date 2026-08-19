@@ -12,6 +12,9 @@ import {
   githubCallback
 } from "../controllers/sessions.controller.js";
 
+import { authorizeRoles } from "../middlewares/authorizeRoles.middleware.js"
+
+
 const router = Router();
 
 
@@ -76,18 +79,7 @@ router.get(
 // CURRENT
 // ======================================================
 
-router.get(
-  "/current",
-
-  passport.authenticate(
-    "current",
-    {
-      session: false
-    }
-  ),
-
-  current
-);
+router.get("/current", passport.authenticate("current",{session: false}), authorizeRoles("user"),  current);
 
 
 // ======================================================

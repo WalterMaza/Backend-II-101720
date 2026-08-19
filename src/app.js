@@ -20,33 +20,20 @@ const PORT =
 // ======================================================
 // MIDDLEWARES
 // ======================================================
-
-app.use(
-  express.json()
-);
-
-app.use(
-  cookieParser()
-);
+app.use(express.json());
+app.use(cookieParser());
 
 
 // ======================================================
 // PASSPORT
 // ======================================================
-
-app.use(
-  passport.initialize()
-);
+app.use(passport.initialize());
 
 
 // ======================================================
 // ROUTES
 // ======================================================
-
-app.use(
-  "/api/sessions",
-  sessionsRouter
-);
+app.use("/api/sessions",sessionsRouter);
 
 
 // ======================================================
@@ -56,37 +43,27 @@ app.use(
 app.get(
   "/",
   (req, res) => {
-
     res.json({
       status: "success",
       message:
         "API funcionando"
     });
-
   }
 );
-
 
 // ======================================================
 // DATABASE + SERVER
 // ======================================================
-
-mongoose
-  .connect(
-    process.env.MONGO_URL
-  )
+mongoose.connect(process.env.MONGO_URL)
 
   .then(() => {
-
     console.log(
       "MongoDB conectado"
     );
 
-
     app.listen(
       PORT,
       () => {
-
         console.log(
           `Servidor escuchando en puerto ${PORT}`
         );
