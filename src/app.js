@@ -3,10 +3,11 @@ import express from "express";
 import passport from "passport";
 
 import "./config/passport.config.js";
-import connectDB from "./config/database.js";
+import connectDB from "./config/database.config.js";
 
 import sessionsRouter from "./routes/sessions.router.js";
 import eventsRouter from "./routes/events.router.js";
+import ticketsRouter from "./routes/tickets.router.js";
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -25,6 +26,7 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/sessions", sessionsRouter);
 app.use("/api/events", eventsRouter);
+app.use("/api/tickets", ticketsRouter);
 
 app.use((req, res) => {
   res.status(404).json({

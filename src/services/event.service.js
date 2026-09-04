@@ -82,6 +82,8 @@ export class EventService {
   async getEventById(id) {
     this.validateObjectId(id);
 
+    console.log("LOG ANTES DE this.eventRepository.findById(id)")
+
     const event = await this.eventRepository.findById(id);
 
     if (!event) {

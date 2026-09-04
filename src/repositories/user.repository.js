@@ -13,3 +13,4 @@ export class UserRepository {
     return this.dao.create(data);
   }
 }
+
